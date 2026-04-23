@@ -1,0 +1,400 @@
+import React, { useState, useMemo } from 'react';
+import { 
+  XAxis, YAxis, Tooltip, ResponsiveContainer, 
+  BarChart, Bar, Cell, CartesianGrid
+} from 'recharts';
+import { 
+  Plus, Wallet, ArrowUpCircle, History, 
+  LayoutDashboard, CreditCard, PlusCircle, Trash2, TrendingUp,
+  Banknote, Calendar as CalendarIcon, ChevronLeft, ChevronRight,
+  Tag, ArrowLeftRight
+} from 'lucide-react';
+
+const App = () => {
+  // --- ข้อมูลเริ่มต้น ---
+  const [accounts, setAccounts] = useState([
+    { id: 'acc-1', name: 'Main Scalper', details: 'IC Markets', color: '#6366f1' },
+    { id: 'acc-2', name: 'Gold Swing', details: 'Exness Pro', color: '#f59e0b' }
+  ]);
+
+  const [transactions, setTransactions] = useState([
+    { id: 1, date: '2026-04-01', accountId: 'acc-1', type: 'DEPOSIT', amount: 5000, note: 'ทุนเริ่มแรก' },
+    { id: 2, date: '2026-04-01', accountId: 'acc-1', type: 'PROFIT', amount: 800.50, note: 'Trade EURUSD' },
+    { id: 3, date: '2026-04-02', accountId: 'acc-2', type: 'DEPOSIT', amount: 2000, note: 'ทุนเริ่มแรก บัญชีทอง' },
+    { id: 4, date: '2026-04-02', accountId: 'acc-2', type: 'LOSS', amount: -351.26, note: 'XAUUSD SL' },
+    { id: 5, date: '2026-04-06', accountId: 'acc-1', type: 'REBATE', amount: 150.00, note: 'Rebate รายสัปดาห์' },
+    { id: 6, date: '2026-04-10', accountId: 'acc-1', type: 'WITHDRAWAL', amount: -1000, note: 'ถอนกำไรออก' },
+  ]);
+
+  // --- สถานะ UI ---
+  const [activeTab, setActiveTab] = useState('dashboard'); 
+  const [currentDate, setCurrentDate] = useState(new Date(2026, 3, 1));
+  const [isRecordModalOpen, setIsRecordModalOpen] = useState(false);
+  const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
+
+  // --- ฟอร์ม ---
+  const [newAcc, setNewAcc] = useState({ name: '', details: '' });
+  const [newRec, setNewRec] = useState({ 
+    date: new Date().toISOString().split('T')[0], 
+    accountId: '', 
+    type: 'PROFIT', 
+    amount: '', 
+    note: '' 
+  });
+
+  // --- ฟังก์ชันจัดการข้อมูล ---
+  const addAccount = () => {
+    if (!newAcc.name) return;
+    const colors = ['#6366f1', '#f59e0b', '#10b981', '#ec4899', '#8b5cf6'];
+    const id = `acc-${Date.now()}`;
+    setAccounts([...accounts, { ...newAcc, id, color: colors[accounts.length % colors.length] }]);
+    setNewAcc({ name: '', details: '' });
+    setIsAccountModalOpen(false);
+  };
+
+  const deleteAccount = (id) => {
+    setAccounts(accounts.filter(a => a.id !== id));
+    setTransactions(transactions.filter(t => t.accountId !== id));
+  };
+
+  const addTransaction = () => {
+    if (!newRec.accountId || !newRec.amount) return;
+    const rawVal = parseFloat(newRec.amount);
+    const amount = (newRec.type === 'LOSS' || newRec.type === 'WITHDRAWAL') 
+      ? -Math.abs(rawVal) 
+      : Math.abs(rawVal);
+    
+    setTransactions([...transactions, { ...newRec, id: Date.now(), amount }]);
+    setIsRecordModalOpen(false);
+    setNewRec({ ...newRec, amount: '', note: '' });
+  };
+
+  const deleteTransaction = (id) => {
+    setTransactions(transactions.filter(t => t.id !== id));
+  };
+
+  // --- การคำนวณสรุปผล ---
+  const totals = useMemo(() => {
+    let profitLossOnly = 0;
+    let totalDeposit = 0;
+    let totalWithdrawal = 0;
+    let totalRebate = 0;
+
+    transactions.forEach(t => {
+      if (t.type === 'PROFIT' || t.type === 'LOSS') profitLossOnly += t.amount;
+      if (t.type === 'REBATE') totalRebate += t.amount;
+      if (t.type === 'DEPOSIT') totalDeposit += t.amount;
+      if (t.type === 'WITHDRAWAL') totalWithdrawal += Math.abs(t.amount);
+    });
+
+    const investedCapital = totalDeposit - totalWithdrawal; // ต้นทุน (ฝาก - ถอน)
+    const currentEquity = investedCapital + profitLossOnly + totalRebate; // ยอดคงเหลือสุทธิ
+    
+    return { profitLossOnly, totalRebate, investedCapital, currentEquity };
+  }, [transactions]);
+
+  // ข้อมูลปฏิทิน
+  const calendarDays = useMemo(() => {
+    const year = currentDate.getFullYear();
+    const month = currentDate.getMonth();
+    const firstDay = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const days = [];
+    const prevMonthLast = new Date(year, month, 0).getDate();
+    
+    for (let i = firstDay - 1; i >= 0; i--) days.push({ day: prevMonthLast - i, currentMonth: false });
+    
+    for (let i = 1; i <= daysInMonth; i++) {
+      const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(i).padStart(2, '0')}`;
+      const dayPnlTrans = transactions.filter(t => t.date === dateStr && ['PROFIT', 'LOSS', 'REBATE'].includes(t.type));
+      const dayCashflowTrans = transactions.filter(t => t.date === dateStr && ['DEPOSIT', 'WITHDRAWAL'].includes(t.type));
+      
+      days.push({ 
+        day: i, 
+        currentMonth: true, 
+        dateStr, 
+        pnl: dayPnlTrans.reduce((s, t) => s + t.amount, 0),
+        cashflow: dayCashflowTrans.reduce((s, t) => s + t.amount, 0),
+        hasPnl: dayPnlTrans.length > 0,
+        hasCashflow: dayCashflowTrans.length > 0
+      });
+    }
+    while (days.length < 42) days.push({ day: days.length - daysInMonth - firstDay + 1, currentMonth: false });
+    return days;
+  }, [currentDate, transactions]);
+
+  return (
+    <div className="min-h-screen bg-[#020617] text-slate-200 font-sans">
+      <div className="flex h-screen overflow-hidden">
+        
+        {/* แถบเมนูด้านข้าง */}
+        <aside className="w-20 lg:w-64 bg-[#0f172a] border-r border-slate-800 flex flex-col items-center lg:items-start py-8">
+          <div className="px-6 mb-10 flex items-center gap-3">
+            <div className="bg-emerald-500 p-2 rounded-xl shadow-lg shadow-emerald-500/20">
+              <TrendingUp size={24} className="text-white" />
+            </div>
+            <span className="hidden lg:block font-bold text-xl tracking-tight text-white">ForexFlow</span>
+          </div>
+          <nav className="w-full px-4 space-y-2">
+            <NavButton active={activeTab === 'dashboard'} onClick={() => setActiveTab('dashboard')} icon={<LayoutDashboard size={20}/>} label="สรุปภาพรวม" />
+            <NavButton active={activeTab === 'calendar'} onClick={() => setActiveTab('calendar')} icon={<CalendarIcon size={20}/>} label="ปฏิทิน" />
+          </nav>
+        </aside>
+
+        {/* เนื้อหาหลัก */}
+        <main className="flex-1 overflow-y-auto p-4 lg:p-10 space-y-8">
+          
+          {activeTab === 'dashboard' ? (
+            <div className="space-y-8 animate-in fade-in duration-500">
+              <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                <div>
+                  <h1 className="text-3xl font-bold text-white">Overview</h1>
+                  <p className="text-slate-400 text-sm">สรุปยอดต้นทุนและผลกำไรสะสม</p>
+                </div>
+                <div className="flex gap-3">
+                   <button onClick={() => setIsAccountModalOpen(true)} className="bg-slate-800 hover:bg-slate-700 text-white px-4 py-2.5 rounded-xl flex items-center gap-2 border border-slate-700 font-semibold text-sm transition-all">
+                    <Plus size={18} /> เพิ่มบัญชี
+                  </button>
+                  <button onClick={() => setIsRecordModalOpen(true)} className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2.5 rounded-xl flex items-center gap-2 shadow-lg shadow-emerald-500/20 font-semibold text-sm transition-all">
+                    <PlusCircle size={18} /> บันทึกข้อมูล
+                  </button>
+                </div>
+              </div>
+
+              {/* การ์ดสรุปผล (Stats Grid) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                <StatCard 
+                    label="ต้นทุน (Capital)" 
+                    value={`$${totals.investedCapital.toLocaleString()}`} 
+                    sub="ยอดเงินฝากสุทธิ" 
+                    icon={<Wallet />} 
+                    color="blue" 
+                />
+                <StatCard 
+                    label="กำไร/ขาดทุน (P/L)" 
+                    value={`$${totals.profitLossOnly.toLocaleString()}`} 
+                    sub="จากการเทรดเท่านั้น" 
+                    icon={<TrendingUp />} 
+                    color="emerald" 
+                    highlight={totals.profitLossOnly >= 0} 
+                />
+                <StatCard 
+                    label="รีเบท (Rebate)" 
+                    value={`$${totals.totalRebate.toLocaleString()}`} 
+                    sub="รายได้เสริมสะสม" 
+                    icon={<Tag />} 
+                    color="amber" 
+                />
+                 <StatCard 
+                    label="พอร์ตสุทธิ (Balance)" 
+                    value={`$${totals.currentEquity.toLocaleString()}`} 
+                    sub="ต้นทุน + กำไร + รีเบท" 
+                    icon={<Banknote />} 
+                    color="indigo" 
+                />
+              </div>
+
+              <div className="grid grid-cols-1 xl:grid-cols-3 gap-8">
+                {/* ส่วนจัดการบัญชี */}
+                <div className="space-y-4">
+                  <h3 className="text-lg font-bold text-white flex items-center gap-2 px-2">จัดการบัญชี</h3>
+                  <div className="space-y-3">
+                    {accounts.map(acc => {
+                      const accTrans = transactions.filter(t => t.accountId === acc.id);
+                      const accPnl = accTrans.filter(t => ['PROFIT', 'LOSS', 'REBATE'].includes(t.type)).reduce((s, t) => s + t.amount, 0);
+                      const accBalance = (accTrans.filter(t => t.type === 'DEPOSIT').reduce((s, t) => s + t.amount, 0) - accTrans.filter(t => t.type === 'WITHDRAWAL').reduce((s, t) => s + Math.abs(t.amount), 0)) + accPnl;
+
+                      return (
+                        <div key={acc.id} className="bg-slate-900/50 p-4 rounded-2xl border border-slate-800 flex justify-between items-center group hover:border-slate-700 transition-all shadow-sm">
+                          <div className="flex items-center gap-4">
+                            <div className="w-1 h-8 rounded-full" style={{ backgroundColor: acc.color }}></div>
+                            <div>
+                              <div className="font-bold text-slate-100 text-sm">{acc.name}</div>
+                              <div className="text-[10px] text-slate-500 uppercase tracking-tighter">Balance: ${accBalance.toLocaleString()}</div>
+                            </div>
+                          </div>
+                          <button onClick={() => deleteAccount(acc.id)} className="text-slate-600 hover:text-rose-500 transition-all p-2 bg-slate-800 rounded-lg">
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      );
+                    })}
+                    {accounts.length === 0 && <div className="text-center py-6 text-slate-600 text-xs border border-dashed border-slate-800 rounded-2xl font-medium">ไม่มีบัญชี</div>}
+                  </div>
+                </div>
+
+                {/* ส่วนประวัติรายการล่าสุด */}
+                <div className="xl:col-span-2 space-y-4">
+                  <h3 className="text-lg font-bold text-white flex items-center gap-2 px-2 text-sm">รายการล่าสุด</h3>
+                  <div className="bg-slate-900/50 rounded-2xl border border-slate-800 overflow-hidden shadow-sm">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-800/50 text-slate-500 uppercase tracking-widest">
+                        <tr>
+                          <th className="px-6 py-4">วันที่ / โน้ต</th>
+                          <th className="px-6 py-4">ประเภท</th>
+                          <th className="px-6 py-4 text-right">จำนวนเงิน ($)</th>
+                          <th className="px-6 py-4 w-12 text-center">ลบ</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800">
+                        {transactions.slice().reverse().slice(0, 10).map(t => (
+                          <tr key={t.id} className="hover:bg-slate-800/30 transition-colors group">
+                            <td className="px-6 py-4">
+                              <div className="font-semibold text-slate-200">{t.date}</div>
+                              <div className="text-[10px] text-slate-500">{t.note || accounts.find(a => a.id === t.accountId)?.name}</div>
+                            </td>
+                            <td className="px-6 py-4">
+                              <span className={`px-2 py-0.5 rounded-[4px] font-bold border ${
+                                t.type === 'DEPOSIT' ? 'border-blue-500/30 text-blue-400 bg-blue-500/5' :
+                                t.type === 'WITHDRAWAL' ? 'border-orange-500/30 text-orange-400 bg-orange-500/5' :
+                                t.type === 'REBATE' ? 'border-amber-500/30 text-amber-400 bg-amber-500/5' :
+                                ['PROFIT'].includes(t.type) ? 'border-emerald-500/30 text-emerald-400 bg-emerald-500/5' : 'border-rose-500/30 text-rose-400 bg-rose-500/5'
+                              }`}>{t.type}</span>
+                            </td>
+                            <td className={`px-6 py-4 text-right font-black font-mono ${t.amount >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                              {t.amount >= 0 ? '+' : ''}{t.amount.toLocaleString(undefined, {minimumFractionDigits: 2})}
+                            </td>
+                            <td className="px-6 py-4 text-center">
+                              <button onClick={() => deleteTransaction(t.id)} className="text-slate-500 hover:text-rose-500 p-2 hover:bg-slate-800 rounded-lg transition-all">
+                                <Trash2 size={14} />
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : (
+            /* ส่วนปฏิทิน */
+            <div className="space-y-6 animate-in fade-in duration-500">
+              <div className="flex flex-col items-center mb-8">
+                <div className="text-3xl font-black mb-6">
+                  <span className={monthlyPnl >= 0 ? "text-emerald-400" : "text-rose-400"}>
+                    ${monthlyPnl.toLocaleString(undefined, {minimumFractionDigits: 2})}
+                  </span>
+                </div>
+                <div className="flex items-center gap-6 bg-slate-900/80 p-2 rounded-2xl border border-slate-800 shadow-xl">
+                  <button onClick={() => setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() - 1, 1))} className="p-2 hover:bg-slate-800 rounded-lg transition-colors"><ChevronLeft size={20}/></button>
+                  <h2 className="text-lg font-bold min-w-[140px] text-center">{currentDate.toLocaleString('default', { month: 'long', year: 'numeric' })}</h2>
+                  <button onClick={() => setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 1))} className="p-2 hover:bg-slate-800 rounded-lg transition-colors"><ChevronRight size={20}/></button>
+                </div>
+              </div>
+
+              <div className="bg-[#0f172a] rounded-3xl border border-slate-800 overflow-hidden shadow-2xl">
+                <div className="grid grid-cols-8 border-b border-slate-800 bg-slate-900/50">
+                  {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Summary'].map((day, i) => (
+                    <div key={day} className={`p-4 text-center text-[10px] font-bold text-slate-500 uppercase tracking-widest ${i === 7 ? 'bg-indigo-500/5 text-indigo-400 border-l border-slate-800' : ''}`}>{day}</div>
+                  ))}
+                </div>
+                <div className="grid grid-cols-8">
+                  {[0, 1, 2, 3, 4, 5].map(weekIdx => {
+                    const weekDays = calendarDays.slice(weekIdx * 7, (weekIdx * 7) + 7);
+                    const weekPnl = weekDays.reduce((sum, d) => sum + (d.pnl || 0), 0);
+                    return (
+                      <React.Fragment key={weekIdx}>
+                        {weekDays.map((dayObj, dIdx) => (
+                          <div key={`${weekIdx}-${dIdx}`} className={`min-h-[110px] border-r border-b border-slate-800 p-3 transition-all relative ${!dayObj.currentMonth ? 'bg-slate-900/20 opacity-5' : dayObj.pnl > 0 ? 'bg-emerald-500/5' : dayObj.pnl < 0 ? 'bg-rose-500/5' : ''}`}>
+                            <span className="text-[10px] font-bold text-slate-500">{dayObj.day}</span>
+                            {dayObj.currentMonth && (
+                              <div className="mt-2 space-y-2">
+                                {dayObj.hasPnl && (
+                                  <div className="text-center">
+                                    <div className={`text-xs font-black ${dayObj.pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>{dayObj.pnl >= 0 ? '+' : ''}{dayObj.pnl.toLocaleString(undefined, {maximumFractionDigits: 0})}</div>
+                                    <div className="text-[7px] text-slate-500 uppercase font-bold leading-none">Gain</div>
+                                  </div>
+                                )}
+                                {dayObj.hasCashflow && (
+                                  <div className="text-center pt-1 border-t border-slate-800/30">
+                                    <div className={`text-[10px] font-bold ${dayObj.cashflow >= 0 ? 'text-blue-400' : 'text-orange-400'}`}>{dayObj.cashflow >= 0 ? '+' : ''}{dayObj.cashflow.toLocaleString(undefined, {maximumFractionDigits: 0})}</div>
+                                    <div className="text-[7px] text-slate-500 uppercase font-bold leading-none">Capital</div>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                        <div className="min-h-[110px] border-b border-slate-800 p-2 bg-indigo-500/5 border-l border-slate-800 flex flex-col justify-center items-center text-center">
+                          <div className={`text-xs font-black ${weekPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>{weekPnl >= 0 ? '+' : ''}{weekPnl.toLocaleString(undefined, {maximumFractionDigits: 0})}</div>
+                        </div>
+                      </React.Fragment>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+        </main>
+      </div>
+
+      {/* --- ป๊อปอัพฟอร์ม --- */}
+      
+      {/* เพิ่มบัญชี */}
+      {isAccountModalOpen && (
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-[#0f172a] w-full max-w-sm rounded-3xl border border-slate-700 p-8 space-y-6 shadow-2xl">
+            <h2 className="text-xl font-bold text-white">เพิ่มบัญชี</h2>
+            <div className="space-y-4 text-sm">
+              <div>
+                <input type="text" value={newAcc.name} onChange={e => setNewAcc({...newAcc, name: e.target.value})} className="w-full bg-slate-900 border border-slate-800 p-3 rounded-xl text-white outline-none" placeholder="ชื่อบัญชี" />
+              </div>
+              <div className="flex gap-2">
+                <button onClick={() => setIsAccountModalOpen(false)} className="flex-1 py-3 bg-slate-800 rounded-xl font-bold">ยกเลิก</button>
+                <button onClick={addAccount} className="flex-1 py-3 bg-emerald-600 rounded-xl font-bold text-white">ยืนยัน</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* บันทึกรายการ */}
+      {isRecordModalOpen && (
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-[#0f172a] w-full max-w-md rounded-3xl border border-slate-700 p-8 space-y-6 shadow-2xl">
+            <div className="flex justify-between items-center text-white"><h2 className="text-xl font-bold">บันทึกข้อมูล</h2><button onClick={() => setIsRecordModalOpen(false)}>✕</button></div>
+            <div className="space-y-4 text-sm text-white">
+              <select value={newRec.accountId} onChange={e => setNewRec({...newRec, accountId: e.target.value})} className="w-full bg-slate-900 border border-slate-800 p-3 rounded-xl outline-none">
+                <option value="">-- เลือกบัญชี --</option>
+                {accounts.map(acc => <option key={acc.id} value={acc.id}>{acc.name}</option>)}
+              </select>
+              <div className="grid grid-cols-2 gap-4">
+                <select value={newRec.type} onChange={e => setNewRec({...newRec, type: e.target.value})} className="w-full bg-slate-900 border border-slate-800 p-3 rounded-xl outline-none">
+                  <option value="PROFIT">PROFIT (+)</option>
+                  <option value="LOSS">LOSS (-)</option>
+                  <option value="REBATE">REBATE (+)</option>
+                  <option value="DEPOSIT">ฝากเงิน (DEPOSIT)</option>
+                  <option value="WITHDRAWAL">ถอนเงิน (WITHDRAWAL)</option>
+                </select>
+                <input type="number" value={newRec.amount} onChange={e => setNewRec({...newRec, amount: e.target.value})} placeholder="Amount ($)" className="w-full bg-slate-900 border border-slate-800 p-3 rounded-xl outline-none" />
+              </div>
+              <input type="date" value={newRec.date} onChange={e => setNewRec({...newRec, date: e.target.value})} className="w-full bg-slate-900 border border-slate-800 p-3 rounded-xl outline-none" />
+              <input type="text" value={newRec.note} onChange={e => setNewRec({...newRec, note: e.target.value})} placeholder="หมายเหตุ..." className="w-full bg-slate-900 border border-slate-800 p-3 rounded-xl outline-none" />
+              <button onClick={addTransaction} className="w-full py-4 bg-emerald-600 text-white rounded-2xl font-bold transition-all active:scale-95">บันทึกข้อมูล</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+    </div>
+  );
+};
+
+const NavButton = ({ active, icon, label, onClick }) => (
+  <button onClick={onClick} className={`flex items-center gap-3 w-full p-3.5 rounded-2xl transition-all font-medium ${active ? 'bg-indigo-600/10 text-indigo-400 border border-indigo-500/10' : 'text-slate-500 hover:bg-slate-800/50 hover:text-slate-300'}`}>
+    {icon} <span className="hidden lg:block">{label}</span>
+  </button>
+);
+
+const StatCard = ({ label, value, sub, icon, color, highlight }) => (
+  <div className="bg-[#0f172a] p-6 rounded-3xl border border-slate-800 shadow-sm hover:border-slate-700 transition-all group">
+    <div className={`p-2.5 rounded-xl bg-${color}-500/10 text-${color}-500 w-fit mb-4 group-hover:scale-110 transition-transform`}>{icon}</div>
+    <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest leading-none mb-1">{label}</p>
+    <h4 className={`text-2xl font-black ${highlight ? 'text-emerald-400' : 'text-white'}`}>{value}</h4>
+    <p className="text-[10px] text-slate-600 font-medium mt-1 uppercase tracking-tighter">{sub}</p>
+  </div>
+);
+
+export default App;
